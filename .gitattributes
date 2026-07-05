@@ -1,0 +1,10 @@
+# Normalize line endings: everything text is committed and checked out as LF.
+# Critical for docker-entrypoint.sh — a CRLF shebang breaks the container on
+# machines that clone with core.autocrlf=true.
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Binary-ish assets
+*.png binary
+*.jpg binary
+*.ico binary

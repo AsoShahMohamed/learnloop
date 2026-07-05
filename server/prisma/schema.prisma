@@ -1,0 +1,85 @@
+// LearnLoop data model
+// --------------------
+// User            — account with a role (ADMIN manages content, LEARNER consumes it)
+// Course          — a collection of ordered lessons
+// Lesson          — text content + estimated reading time, belongs to one course
+// LessonCompletion — join table marking "this user finished this lesson";
+//                    per-course progress % is derived from it at read time
+
+generator client {
+  provider = "prisma-client-js"
+  // "native" covers local dev machines; the musl/OpenSSL-3 target is what the
+  // node:22-alpine production container needs. Pinning it here bundles the
+  // right query engine at build time instead of trusting runtime detection.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  LEARNER
+}
+
+model User {
+  id               String             @id @default(uuid())
+  email            String             @unique
+  passwordHash     String
+  name             String
+  role             Role               @default(LEARNER)
+  // SHA-256 hash of the CURRENT refresh token; rotated on every /auth/refresh,
+  // nulled on logout. Storing only the hash means a DB leak cannot be replayed.
+  // (SHA-256 rather than bcrypt: bcrypt truncates at 72 bytes, and JWTs for
+  // one user share their first 72 bytes, so bcrypt would match any of them.)
+  refreshTokenHash String?
+  completions      LessonCompletion[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@map("users")
+}
+
+model Course {
+  id          String   @id @default(uuid())
+  title       String
+  description String
+  published   Boolean  @default(true)
+  lessons     Lesson[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("courses")
+}
+
+model Lesson {
+  id               String             @id @default(uuid())
+  title            String
+  content          String
+  estimatedMinutes Int
+  // 1-based position inside the course, unique per course
+  order            Int
+  courseId         String
+  course           Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  completions      LessonCompletion[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([courseId, order])
+  @@map("lessons")
+}
+
+model LessonCompletion {
+  id          String   @id @default(uuid())
+  userId      String
+  lessonId    String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  completedAt DateTime @default(now())
+
+  // A learner can complete a given lesson only once
+  @@unique([userId, lessonId])
+  @@map("lesson_completions")
+}
